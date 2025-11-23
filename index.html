@@ -1,0 +1,950 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>微信朋友圈头像展示</title>
+  <!-- Tailwind CSS v3 -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Font Awesome -->
+  <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+  <!-- 统一的 Tailwind 配置 -->
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            primary: '#3B82F6',
+            secondary: '#10B981',
+            accent: '#8B5CF6',
+            light: '#F3F4F6',
+            dark: '#1F2937'
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          },
+          animation: {
+            'fade-in': 'fadeIn 0.5s ease-in-out',
+            'scale-in': 'scaleIn 0.3s ease-in-out',
+          },
+          keyframes: {
+            fadeIn: {
+              '0%': { opacity: '0' },
+              '100%': { opacity: '1' },
+            },
+            scaleIn: {
+              '0%': { transform: 'scale(0.95)', opacity: '0' },
+              '100%': { transform: 'scale(1)', opacity: '1' },
+            },
+          },
+          boxShadow: {
+            'card': '0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06)',
+            'card-hover': '0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05)',
+          }
+        }
+      }
+    }
+  </script>
+  <style type="text/tailwindcss">
+    @layer utilities {
+      .avatar-container {
+        @apply relative overflow-hidden rounded-xl bg-white shadow-card transition-all duration-300 hover:shadow-card-hover;
+      }
+      .avatar-image {
+        @apply w-full h-full object-cover transition-transform duration-300 hover:scale-105 min-h-[120px];
+      }
+      .avatar-info {
+        @apply absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/70 to-transparent p-3 transform translate-y-full transition-transform duration-300;
+      }
+      .avatar-container:hover .avatar-info {
+        @apply transform translate-y-0;
+      }
+      .tag-pill {
+        @apply inline-block px-2 py-1 text-xs font-medium rounded-full mr-1 mb-1;
+      }
+      .modal {
+        @apply fixed inset-0 z-50 flex items-center justify-center bg-black/70 opacity-0 pointer-events-none transition-opacity duration-300;
+      }
+      .modal.active {
+        @apply opacity-100 pointer-events-auto;
+      }
+      .modal-content {
+        @apply bg-white rounded-xl max-w-3xl w-full max-h-[90vh] overflow-auto transform scale-95 transition-transform duration-300;
+      }
+      .modal.active .modal-content {
+        @apply transform scale-100;
+      }
+      .search-input {
+        @apply w-full px-4 py-2 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-all duration-300;
+      }
+      .tag-filter {
+        @apply px-3 py-1 rounded-full text-sm font-medium transition-all duration-300 cursor-pointer;
+      }
+      .tag-filter.active {
+        @apply bg-primary text-white;
+      }
+      .tag-filter:not(.active) {
+        @apply bg-gray-100 text-gray-700 hover:bg-gray-200;
+      }
+    }
+  </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+  <!-- 顶部导航栏 -->
+  <header class="bg-white shadow-sm sticky top-0 z-40">
+    <div class="container mx-auto px-4 py-4 flex flex-col md:flex-row items-center justify-between gap-4">
+      <div class="flex items-center">
+        <i class="fa fa-wechat text-3xl text-green-500 mr-3"></i>
+        <h1 class="text-2xl font-bold text-gray-800">朋友圈头像展示</h1>
+      </div>
+      
+      <!-- 搜索框 -->
+      <div class="w-full md:w-1/3">
+        <div class="relative">
+          <input 
+            type="text" 
+            id="searchInput" 
+            placeholder="搜索微信ID、姓名或标签..." 
+            class="search-input pl-10"
+          >
+          <i class="fa fa-search absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400"></i>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- 标签筛选区域 -->
+  <div class="container mx-auto px-4 py-4">
+    <div class="flex flex-wrap gap-2 mb-4" id="tagFilters">
+      <span class="tag-filter active" data-tag="all">全部</span>
+      <!-- 标签将通过JS动态生成 -->
+    </div>
+  </div>
+
+  <!-- 头像网格 -->
+  <main class="container mx-auto px-4 py-6">
+    <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 gap-4" id="avatarGrid">
+      <!-- 头像卡片将通过JS动态生成 -->
+    </div>
+  </main>
+
+  <!-- 加载动画 -->
+  <div id="loading" class="fixed inset-0 z-50 flex items-center justify-center bg-white">
+    <div class="flex flex-col items-center">
+      <div class="w-16 h-16 border-4 border-primary border-t-transparent rounded-full animate-spin"></div>
+      <p class="mt-4 text-lg font-medium text-gray-600">加载中...</p>
+    </div>
+  </div>
+
+  <!-- 大图预览模态框 -->
+  <div id="imageModal" class="modal">
+    <div class="modal-content p-4 animate-scale-in">
+      <div class="flex justify-between items-center mb-4">
+        <h3 id="modalName" class="text-xl font-bold text-gray-800"></h3>
+        <button id="closeModal" class="text-gray-500 hover:text-gray-700 text-xl">
+          <i class="fa fa-times"></i>
+        </button>
+      </div>
+      <div class="flex flex-col md:flex-row gap-6">
+        <div class="md:w-1/2 flex justify-center items-center">
+          <img id="modalImage" src="" alt="头像大图" class="max-h-[60vh] max-w-full rounded-lg shadow-lg">
+        </div>
+        <div class="md:w-1/2">
+          <div class="mb-4">
+            <p class="text-gray-500 mb-1">微信ID</p>
+            <p id="modalWechatId" class="text-lg font-medium text-gray-800"></p>
+          </div>
+          <div class="mb-4">
+            <p class="text-gray-500 mb-1">标签</p>
+            <div id="modalTags" class="flex flex-wrap gap-1"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // 从用户提供的数据生成好友列表
+    const friendsData = [
+      {
+        wechatId: "qu20090630",
+        name: "Q妍.",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/7036RibxdDB3H1gjSaXkGINLnE1pnAjdjbBuZvpibjuTcrYSDccicniacvtTRn6g8VY9anNic3TiaOOwIVp7qWibHGvX7rwT4M7wgnSbMBT66TZlpT4CZEb9aVUPkiatQQVBvPFd/0",
+        tags: ["鸡西", "看", "甘露4", "市一"]
+      },
+      {
+        wechatId: "wxid_w4myh1felidb22",
+        name: "TJC",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/kxWxmzhWlrTbug4ictz3wyLKEGNh1qtmcxDg7UBo3GIO8LsaNBAR1leek7N1ib9qYEL7aXn8FhibJJ51dw5EHkHkuEpmMQm4ygVFbnqMZb8LBy3WntOFlK0GdYaTLsMGGns/0",
+        tags: ["看", "局一高中"]
+      },
+      {
+        wechatId: "NoNzxr-0214",
+        name: "YoYo",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/W4PR5klAPicPOoy2VPFUY9oMlbxf6a3IFVrfop1gicv0JaaHCL1g5iaCJuPw2cWZCZibW62riao8HwkRmbt7kzfgVpZese8S7wwp7d2y0C53JRPMx2Px7BbicJbasNpuHicAnaP/0",
+        tags: ["看", "市一"]
+      },
+      {
+        wechatId: "AWKA521775",
+        name: "Zbz",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/kUVibKdjO8qicS7GFpib6EAibDQtjcQZcc2AbuuehJhnvvEHKyzPib5884tjiaF07aWRuvB0ibNhzIaZA8Y43OW1ZNmntxBG7Zzwc4Y5VHlL8nYeXLBBcYcv5IIrgjiamLWDBCfp/0",
+        tags: ["看", "市一"]
+      },
+      {
+        wechatId: "-Mierror-",
+        name: "ink",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/W6kxyDRRuC4S7VE5iaKG386z1rTYNtv3rAMhU02ibFPhOiam9k0cn2YZ7cIEJ5NgKanFkI7hOQGdk5f87AQ1qCyO8aew998Lz00KzOfthxI3ssCKm7zQJ1OibSL3GVibc4QBB/0",
+        tags: ["看", "市一"]
+      },
+      {
+        wechatId: "Phigrosyydsqwq",
+        name: "milk",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/P0EszsboU4gK65Cw2HUQptnc9YWx1SQ8ZiczW72udicvLdhKdibiacjaHw0SsdOX0sRoq3NchTAphp35kpFldqq7YxPiaHJYdHFoStZINIgWh2ST2pt2PTIx6ambVYtT8uoFR/0",
+        tags: ["鸡西", "看", "市一"]
+      },
+      {
+        wechatId: "awmc3383",
+        name: "ミュウコちゃん~",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/oPPAzx8viaXjod5p0zHwicDUElwhnUkP5plNAJrrfJd9ZbRTLF97QFMWz8wzBu8k5lib1W1cG1cTIBZUjBEYBUFkYiaZrkwm8jomHnsddvWqhZvzvXtwCaBNMC1Hw7Pc6ZN6/0",
+        tags: ["鸡西", "看", "市一"]
+      },
+      {
+        wechatId: "wadr3366",
+        name: "于海洋",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/HsbYFB42JT2C1rolU0uq0mPic5W4icsibLcF6fXJYMU32AM9YcEXJkPziaHbv1KyaLLcJwJibdaZMSYhVRRW9jp8AtUsibS7eicQUjZUQtPQ6VwtnicqvLjndH2AngYs7N4CqKDqCwibAD76k8fohnhgAQHR4jA/0",
+        tags: ["鸡西", "看"]
+      },
+      {
+        wechatId: "fxfxfx100711",
+        name: "冯祥",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/icQButoibU1sNTwcLngoyVmeMZQyds93CibrDdGbsczVS5s9dN8yovxlgDOy6SXUfXLn5YRZ3kMN7E37X3TlX97LgnMj4R2nCcYR6jAYZyibhvboAGmqwYmA5LAmqHqhBicTQ/0",
+        tags: ["看", "市一"]
+      },
+      {
+        wechatId: "d54854546b",
+        name: "刘利锦",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/HpMwVR3pEfARHTicJwLiaBK0tXUibpcjdr5dW8syjFAUjMCMOtPFAxGf3XPK1tqgLuyyEDsCW12k4j1FuWYwXNa78BZ783YyoFBeqaRUGUricRLiaCOMcZOpSaibiaTEGsWKcC1/0",
+        tags: ["看", "市一"]
+      },
+      {
+        wechatId: "numberone20180415",
+        name: "刘明鑫",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/5ER5NUZkUlfgaDfHNcKJWqySw4x9ldoeboyogfgoKYdEOBq0OGibOZeUibbQXl28fBdYd8GoVrGBhSgZVicxkbFc15eodpuJJAaXPWcmLjNuY2PibZGniaS7qShYrLeXIujrl/0",
+        tags: ["鸡西", "看"]
+      },
+      {
+        wechatId: "Lxl-200993",
+        name: "刘欣露",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/0ibugjh9556wtiaE4RpfXVJzYjkPgicUgQAKx9AwWmJKMfuucsGIdVwg5VcvLD2FOickCFy2qAFsnsjAK2WgMFVjjKekicU2Yv0An0SKTmhFiaCk0zSMicDDnao0iaFaWQDO8iba0/0",
+        tags: ["鸡西", "看", "局一高中"]
+      },
+      {
+        wechatId: "L7090407",
+        name: "刘诗博",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/Yu8wF7vsrTPQLgycMmjZj1EIVq9OqUNajL8C7Uia70jBgTMFJ6xibGGEicjCSC9RrmfIeTpTsDgb4ngfzbibGy9lDb9FjQmMID3Xf8Muu0kwgtccrqlyN9y7Tuw6HWlfze2v/0",
+        tags: ["看", "补课班", "局一高中"]
+      },
+      {
+        wechatId: "lshcy415100",
+        name: "刘诗涵",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/KlDx9C1Q1onl3UzA4bSR2AaVQbvrOrIRdGobpicS4WUKZ8ibkAngqVdjGbND5fNuEkQxgC5iaqAIicgnicQaSCV5hDibZticYibGToYxZsV8E37C5lwZTmE1XBYqCq6LibvjficwE2QFvibOpfa9TSK4vB5AVatzw/0",
+        tags: ["看", "补课班", "局一高中"]
+      },
+      {
+        wechatId: "wxid_8m8kzg0lqnfd22",
+        name: "单浩哲",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/LIKTCVjBDDB6Hu79nvO8N62RytkqR92jWriaRlnibVoKgqFqQmJVtdM6fvyfhLN1fQyykY5JgkicPqjOWR9dsZFx9dh9tneUhldlUrKBEDeCvDt10C4JPbzR63CoaicQZCmL/0",
+        tags: ["鸡西", "看", "局一高中"]
+      },
+      {
+        wechatId: "wxid_j886e6umlggs22",
+        name: "单蕴阳",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/iafzbQm3wvYqL81Qj6WsBxmuECRJKOibpYG4s7mtbMKv8iaDnVJWP7zxvcD5qRDBc1h6GQJVdnM31d7uOZ7wOZE4t6hoOJNQ1IVTPJUleiblnrUpFO07l5AzDpkGVUUUVbaE69vib1Vicmqffe4zicgxnO9iaw/0",
+        tags: ["看", "市一"]
+      },
+      {
+        wechatId: "LieChen997",
+        name: "周思宇",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/ZX5PdXZnjaSaB4NwlrqPXkqHVTicC7zaWCrWrJHpzmmicfcJkibLqiaJ3icQEgo1gxkpuQMMuIsIwEMY0KQR12VMlI3GxT083fAhjrC6T7KjN7GZw1HnXwbEyrQ5byCT02lcPOsibibfAuPS8HZzhlp6WB0AA/0",
+        tags: ["看", "市一"]
+      },
+      {
+        wechatId: "lxx1208xx",
+        name: "圆圆",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/GJTvwsiaiaFfeK6Yd2wuvojvWucv9nA07aCNd8zD4UQTdiape3WwAJKuUp2cQGXQUlVIiaaRq1x9W4qoslXUjQEP9rlZofpBRd62A0WIAI7WhlBu5GCJC6PfVicHjgASluPUq/0",
+        tags: ["鸡西", "看", "局一高中"]
+      },
+      {
+        wechatId: "yuyue20091115",
+        name: "夜予报",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/Bnw0SCuha0v2xJ4doIo0rFmicGNX2JJVWdM9iatbXiaUnfn6oD4kocBCvUKWuke9OibaBExUcT19P9vxoaXqVZHx8Jicd9RLGUHRK7ErMRvcLnPM/0",
+        tags: ["鸡西", "看", "市一"]
+      },
+      {
+        wechatId: "c1433223a233",
+        name: "夜耀_chopper",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/1EELAtbXNyBhlK1jdhvQ6E1swDSsYoxePQyMJz4etOhZpp7rVgX4AVZYutPnaCZ3mIbYTAnglsogQibIdXPRcfo0h8DQR3qicZ8E6zBQeDBE8iaj1JFlicqQAuBasnjkr3ZM/0",
+        tags: ["鸡西", "看", "局一高中"]
+      },
+      {
+        wechatId: "jhz364633",
+        name: "姜涵哲",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/GNQpSLnEPFuXKy9Epn7qeDarwhibibnbdUvOic7lWgvTicRNgYxR7ddSjMiaWfDLOv8F8ibOLBqmy77QfiaaG5YTRRv7nYaEy4Yzh18CyShRX6KkuW0D492vJvZDHMbRrOjOltIJU8oXLZxicibIK51icALIzznQ/0",
+        tags: ["鸡西", "看", "局一高中"]
+      },
+      {
+        wechatId: "shy1938837760",
+        name: "孙慧莹",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/0XMyassP4KIb6makYdbuoib0818tKGfcwYHowXJarnmjYL6W7bBgDaI9lUicoW3qY7UvTDUDVicva7reJaIun98K8Z9t3iac1nYUNBDzcC5vMbQx4FbsCtfPKafVw6G8UPEN/0",
+        tags: ["鸡西", "看", "局一高中"]
+      },
+      {
+        wechatId: "vxs1q1q0",
+        name: "孙振淞",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/f4IxDQpAibQoEu0yHdHHyxGj8ItPILBQGtUTAic43l1z8Nnwd6toeTaNRoV5zdkJEYbRvEBjlBQOoOkdQw8qicGauaz80N9ux2gqrm06licZxJopZw6iaua0kQQgjSCpibkvv1/0",
+        tags: ["鸡西", "看", "局一高中"]
+      },
+      {
+        wechatId: "yl19917791771",
+        name: "孙澜铭",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/fiaCfQgEcSje1lYqDnEYkTHb65yRbTkwYv2aO7NqrFMbibEDY8dktKUv0Yxbl7VMTtrjdQB6Jop4hAoGH7EIpOZoR8hNyk3oHVO0Qz3ErRH4VEJrOkicHstm0gMvsobCkpv/0",
+        tags: ["看", "市一", "局一高中"]
+      },
+      {
+        wechatId: "Ftiya168_5",
+        name: "孙秉承",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/AKQ37lKOLNIG6fb0XAcTNj25sAicBzJtCu9tmxWyGBvS6nDnfeTeWEytrcdALBt3OQnmiaJ9u0hBibaSZZQibXw0IvydAaUa5eiafKGvIWedMp5P6sl5QNbCfRvgCx2e5J5PI/0",
+        tags: ["鸡西", "看", "局一高中"]
+      },
+      {
+        wechatId: "sdx857179",
+        name: "孙道轩",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/9RibiakWgnB0diaRCoWT7xpjq1acB2zpEiaXuyISQiaTNPH5ovY4icWYcUejQrZQXFPhc6xxhGicricrwPsS7L6mts809BCsHCicZ0ib7a9rXaIFJyn1BakbXEFPK3g6spZADCJByB/0",
+        tags: ["看", "市一", "局一高中"]
+      },
+      {
+        wechatId: "wxid_6979yoc0vti112",
+        name: "孙锦哲13",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/ZXQ57BbcFPTibKPwYlTcxcfCJkwzl8MwicCMQFcDs9EhR3TlGiamklHOuO6m5Yd1E8Ay8AMxdqLc86E6TTGj22DgAiaS1c6tmztQ4CO77iaibRlz23ESRnW13ILFTYmibqRry82Jibfq7TbRd7o4MoNic1FGn6A/0",
+        tags: ["鸡西", "看", "局一高中"]
+      },
+      {
+        wechatId: "wxid_1uo43h3mtdv622",
+        name: "宋嘉轩",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/86VqgtLRPLyvAqcqVT3aPLZZDypyjiaFgaqGvp9hb75APfsUw7zC3KX0JNl1KXNLhjkqibQsJBef3oxRaXb3g7074NAg4IAx9VDJYic5kZPlLEianfcgUt83EmEQjib46uoADZyJMzibdcaVKWb47k0YHYUA/0",
+        tags: ["看", "市一"]
+      },
+      {
+        wechatId: "syx2024413",
+        name: "宋雨轩",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/6EO7pAUQhibY6zIRuyic7jutfiaqad9Qo8ib944sicX7EfZFK59F7Yq9ZnSqEAHEt006496gAG8PoBticGXEj3zTgKHOicfEic5BBN6HFQGTFD73QZABA3GKkxSTsz0jz1Uaq2JG/0",
+        tags: ["看", "市一"]
+      },
+      {
+        wechatId: "cowabunga44",
+        name: "帕",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/05Co8HtRoErg6nAC0d4zpWsDEDuuh3ZtshUEO9icHqShhZUUZFxelEFqbs95EJlqMdOXwYHQOkMRKT504VaGkSzLM2zunSmsibX4IC8ZEQRG9picXuvvARwqx0kcNrbTIJb/0",
+        tags: ["鸡西", "看", "市一", "局一高中"]
+      },
+      {
+        wechatId: "wxid_r5vca765ciwb22",
+        name: "庞斯雅",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/wNEegTcF33s1ZI3cS1thE9SYVicGKM6jyD1xWBdnicaVPaLiawZJ7kBicXvERsYLyUKOYHFG950GIyocJjL5ZG0lfwGiatMxn8zEA5iasQ92GFmcapbOVQ6W3WhicUZ3p2OribRs/0",
+        tags: ["看", "市一"]
+      },
+      {
+        wechatId: "ZJC944790309",
+        name: "张俊超",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/fKuyZQ4HtRZtvJEiajILUP38yfP4eibhF2dMSiaGOVP5jNPw2aWdnIAM2RAuevaj5bILpoV5yJoYOqocXtBELHnicRKRsxz5M0nqm6CmPicYOvias/0",
+        tags: ["鸡西", "看", "市一"]
+      },
+      {
+        wechatId: "wxid_zaobbbsot3kq22",
+        name: "张小盐",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/8kq60hJCeaC5lgUN6icm8ceBRLCKRq3GXqCibNbzGnkQvh1fibGAqQ3rgtLSToKZicwDibx2l3BEP4x3WzYrXL23pgZQJqa2vwZq37AG5XmmBBWnrMKe99vblzsicCtpDMOs3p/0",
+        tags: ["市一", "看", "局一高中"]
+      },
+      {
+        wechatId: "a777-777-131",
+        name: "张津硕",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/DpYw5cVbW7W835NFaxHSiaKt9E19icGZwPUFvJoXZWwZo3qFvXDIJ9C3uaLbyTZtu94300qpjicpZC5L3GFo7rw2ic3Mic8eziaQfJt1eQEI5YsEMExFLLiarVfmppuOK9M3iagTLu8hMmPiblOyXibg3yLvhY7A/0",
+        tags: ["鸡西", "看", "局一高中"]
+      },
+      {
+        wechatId: "No3emka",
+        name: "张瀚文",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/TASZFsWAHsJQDhgUH7xArbEQF3nNnlduTwWj77ms0xJH2ibe3h9h5FKg2YPlzRxenX6CapibsKrIeKH5IicZyBjqGI92Cw8GrTtgQJdA7pRVOwQbMkViaLfrmpNB4HOA6icekEZN61rRbxhibK8SdmcGosaA/0",
+        tags: ["鸡西", "市一", "看", "局一高中"]
+      },
+      {
+        wechatId: "LBJ-0220",
+        name: "张珈源",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/jAr919Ssgan4bHCvIftsNMsXlOibRFLoNQkCOxGpDEE7d9erE6oxrZuicvxIxnpbuC0PYMwIaic75112wlKEfEcibVh0InZKeHvYTiamoCk8PGWDcGtnsxOq40VPHZwT8P1wB/0",
+        tags: ["看", "补课班"]
+      },
+      {
+        wechatId: "z628190",
+        name: "张维娜",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/7Lp5kib3lMc9AfRo2WibyTNfPGHqvwPBy1SPZAgRv3Ir7KZxqQjFoLfljWck13CAZjg2s1l6O0icSqJAYZmOyiaUyPSjm9FRKJFbKmvziaplaW8aJpq9iaNjicxZBvFStKaYiaba/0",
+        tags: ["看", "补课班"]
+      },
+      {
+        wechatId: "fctj168",
+        name: "彭瀚樾",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/QqrTDT19fo8B5FvCt3nDUDQn6RtSbnXcKNxnzEccaWctzCEC1LKSDozBpdOWXCeVExiaBOcWwaGGvYq1NJN2icoCTRxficlPwZPMu9YDny7Tbf8XUTNDkDgXhyn5TWRtvvj/0",
+        tags: ["鸡西", "补课班", "看", "局一高中"]
+      },
+      {
+        wechatId: "Yu-u1204",
+        name: "彭禹铭",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/uov9L6Uibb2C8JOk0PfZ0icIyE3QVYLHMdokIRDdOU0AFiaD46UicoZX18uQDJKobJlIImiaX7CncvmcQkOib9bPD2tz5xcVzFQtOFResgK9iaGYLWQdCFJiaJ2kN6jLtFmMMibkOhbqiaNunCkUibUiaID3j7iaIlQ/0",
+        tags: ["补课班", "看", "鸡西", "局一高中"]
+      },
+      {
+        wechatId: "yushisimayi",
+        name: "愚斯",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/cnnATY2MibB7H0UOv6MhUMKvopeVaialp6WEhaXPgZadcaEb0SWlDBRWZltnMAffLmOba3DsIR7zxT0ARicgaRxEReV94WmlhaZRkBiaOJWQ3JYVM7aW0LnfVd3LDuqPicZMo/0",
+        tags: ["鸡西", "看", "局一高中"]
+      },
+      {
+        wechatId: "wxid_qtf3f77h9w8k22",
+        name: "曲莘桐",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/LLSB7TnPwVeX5BD1zfuibs41iapAUZb2Fl6ErchmW1xPkaO665kENFAGia2icsBUM4GeleKJwIO9EAro2AWVIUoiahTYE9ktdRwGXtN6LV8VkmcqQLDgxyrTc7zfyPXC737O4/0",
+        tags: ["鸡西", "甘露4", "看", "市一", "局一高中"]
+      },
+      {
+        wechatId: "pwk0420_",
+        name: "李宇凡",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/an0ND98JcGDIjAwdGnxH5vEicAB2EEXxFSqloPibsPn8IVickfKdAx36viagBGxfUhH4pJPzoD7SG4vg1uINC1YecOcalFeOHGiaRJRudicD95HfniasiaCTdBbOTJvbUWAG3BLic/0",
+        tags: ["看", "市一"]
+      },
+      {
+        wechatId: "wxid_c4nmgc0dxhcv22",
+        name: "李昊泽",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/KhiaKAYsEc2Y9D16nnjhQD9tcw1eTkr1EZ6VADeEKcIvPR6WRK1wb2ISicdPlMKzJflkEPozcm65nWiaszmGib29rZ6kQichGOfZ1dCQUM8Udcjvz2SaHB522x3uuPemHzaibib/0",
+        tags: ["鸡西", "看", "局一高中"]
+      },
+      {
+        wechatId: "ljz19917790328",
+        name: "李金泽（七班最老实的）",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/LfeJicrLm1PR5ShFiamK4SNL2RpPR1setlOTJ8v3tBF1uOmJjHQbiafWhic69OU1ZIqdXKE3tq7NMpbh0nksEvYEwWeIYhVCeUe2cbjOY2NIqdiabUeA5K68WKXBKF0fQKcYm/0",
+        tags: ["鸡西", "看", "局一高中"]
+      },
+      {
+        wechatId: "wxid_2cdk359rbapj22",
+        name: "杨皓博",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/8Iz64Wibp2BFmPjDWNdvicmLB1qg5LY06iadqOGMWQIMLwQeVO8ucKMAIoykrZhkeRibdVlofYibHRmfJPflV2S566HFoTPRFfeCnoFwcpNHW23MUOZkicghCdOdnWmVDbDVBL/0",
+        tags: ["看"]
+      },
+      {
+        wechatId: "huantao0329",
+        name: "桓涛",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/VvTyHuM3llR3qv4nekShMzxMwbIFEeJmrcDKurDkMydNW27jm7x0rQ6tshVtkFRPD1OZCT52NLXKKS9F0OXlUpqsvPj9dfz8IWEnb2IyI7ovArcZxw5rhJDSFM6Ym3A4/0",
+        tags: ["看", "市一"]
+      },
+      {
+        wechatId: "ruoaiyijin",
+        name: "武圣凯",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/N0jzONq8nzWX5iauzFrQBl9ISIXQpUntzYVxv1MpBmSr0uVj9iaLQmYArN0UZqdteY6W1oLLGjNibON4QYme6gx9RbhXOgh4jTjribTj41iakrAjYpn4aAZXyduBBz7DBh6GU/0",
+        tags: ["补课班", "鸡西", "看"]
+      },
+      {
+        wechatId: "wanzi6668885125",
+        name: "王子",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/Zfo8Rm75GkEzbKxwcOQwV8YibUdzsyssybpt85pibVicdNgogkFVRSVgWEwZezBILBsePfrrkHvGjbkkZTib0syjoQr0G8BcOamL1P4XY06xjAzCo0L1nrtJuGIibiciaWPGLHr/0",
+        tags: ["鸡西", "看", "局一高中"]
+      },
+      {
+        wechatId: "wxid_45d5hecfih7222",
+        name: "王子谦（一班）",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/fcyyPRUT4eTDH2ZWRicGyVbFRvGdicOR9mW3UMNic5u9V0CqCT7Yic4XZdfcJhiaqEBDhArgILSicmG5Ojbrq7TyovXLaHENXiagsk7Onb0dwzyR5mPvBlZTfWqicfZ2MokaicSyS/0",
+        tags: ["看", "市一"]
+      },
+      {
+        wechatId: "a62681314",
+        name: "王晨炜",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/qP0mS8CicictCibSkZmmpuPKb36kAlN2QhRecJoMnRROuITK7gqe7bNdc1G4T1rd4wf8TicRklgX8rjxgcxVzAmJtWSu7xiaK4VEl8PFze1kbbgsDiaSRhlWPAjI1bZFqhbibhyAkHTPAILcUxX9WdqbRsCvQ/0",
+        tags: ["看"]
+      },
+      {
+        wechatId: "wangboran7656",
+        name: "王泊然",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/XWDYN74b6PTAtcweGg1wFMpXxTMv34uSQD2MU7HQibFJ8RO9BbPoUXCB0z2f5ss8VMic8ZKdb3wICcKXiapich7IavPnsS8HvCcUuvKicNYibFChfBfjnSrzF0HT7vqFE3k5sM5zmXiaLSuUUuOApoQWqD64A/0",
+        tags: ["看", "市一"]
+      },
+      {
+        wechatId: "Wrz-2010-06-12",
+        name: "王睿泽（一班）",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/pa8nnLREPZRXbEMqbTsjEx9pwd2nGUswDfLj3HA4OLYGxic4gGfYm9WXzfpkZFpPsQPjsAZqxNNrPrW8WcQ6EWn5xHPdQbmtHtAEe0IltHODQ7ohhrpziaicoicQzj2JtkOic/0",
+        tags: ["鸡西", "看"]
+      },
+      {
+        wechatId: "wxid_yii08wsyuqrv22",
+        name: "王靖旋",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/qanBSlGiawSENicjddoibsELUxJ3k5S44gJIltMkeJHck8ExN3nsLTpuZARx6dOsaSEtp7dZLsBDSBFUMX3g6iaMV2DbjDY3gfPCcrnHob4anibW5cp3jvYdib56rZSzkh3ljib/0",
+        tags: ["鸡西", "看", "局一高中"]
+      },
+      {
+        wechatId: "gxq321654987",
+        name: "畅～",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/QzsIgNXcgJDobdxM30D0NcP5ACeAp4U0tdOcznw68MAmTh0giamvSQKIMNbAzC8o80GMvalnNYL8K4UY12ZWiboGJQYKhPtX7GFzNgRxt34P1b23UJ2CX25icwiaOFgtbM5b/0",
+        tags: ["补课班", "鸡西", "看", "局一高中"]
+      },
+      {
+        wechatId: "_bhy222825",
+        name: "白宏艳",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/o6NcEqAdN6BtAxDU0WOicFtgN2vCKYI04of1MoYBp2AkethEMGo8ty4LcNG4J4ib5XGLo2GV8UdOnUbUDkS521XZk0Pf2vsL4cl0iaYpy9LicWvCuedabicichAmRrlD9Ap0GY/0",
+        tags: ["鸡西", "看", "市一"]
+      },
+      {
+        wechatId: "yzx15904658886",
+        name: "糕冷小美.",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/iaPHbT1rjb81Mxtb6NTG5It5ccReQYVJibg2KIQKtia47qic1DoNJXAHysM5B6ouGwZwFXsg9TZnfjYSPB5g2JwBXoA0fGU4RuHZbALO828U8fftZ6tFlgiaAFA4VOUUoEhzw3kjibObdFBZPf1zxsV77vsw/0",
+        tags: ["看"]
+      },
+      {
+        wechatId: "zwq0921super",
+        name: "翟雯淇",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/NQicfEnibm6micmCoFchzQbu1R4wwI6tdAYbEKImicWDFpdENVFQAWnbBTAtLzZIzEoQnZMWthHGqU8RBsAFticqd6Ep3acLR8QotMbDDbz54RkDxyrHfC8Odh7I8gn2hx0iaL/0",
+        tags: ["看", "市一"]
+      },
+      {
+        wechatId: "niejia20100328",
+        name: "聂嘉",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/aBU7cE2XceWmyMVgObXicAW5kj91vibD02AuJ1LghLZKn772jBrCmgmQotr1L2QF3Lu1tSt4dryMljD4KSLjQJTHu1mJpRn9qpheibu8vicHAgqOyJ3un7jaK8HvCDW4mb3m/0",
+        tags: ["看", "局一高中"]
+      },
+      {
+        wechatId: "hkx13329564921",
+        name: "胡刻轩",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/0EJeK1NMibnDHW8liasQ4fbXWWQBoD6dWPkyfcZOezjQ2sX2Licjr9RsWWOrIS4MWAhmwBCHaZzxmewxFjiczCJY5ZfRSCiaicDBticLWPOpzmPibRcPgJMiat46QUX3aiaAY3dhf5/0",
+        tags: ["补课班", "鸡西", "看", "局一高中"]
+      },
+      {
+        wechatId: "sdh12345ter",
+        name: "舟",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/JTkWMwlDVicuKiagvTWFAwKQyy73VlZyMNsuTh8ib5LSrNDxVRIGYqusJjr8HeRuDTHD8O03k2lNeVAH7nVuia3e49Wxmxnr0CibichiamXGxFdWiblbhgzkE36kGPVos28YgpQ4/0",
+        tags: ["鸡西", "看", "局一高中"]
+      },
+      {
+        wechatId: "les100122",
+        name: "苑诗嘉",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/OlSv1EyBu0DXRKWKjMAh2diaEicQQTB48y5v1RicN4jgW4MpictelG0DrzPRSLJjgJZOvvZicckiar23ZzGDZH1au1FjibsibTFCsAVA1tPv3I6mf5hTiaYic2wBR13x2ABr4zaibJG/0",
+        tags: ["看", "市一", "局一高中"]
+      },
+      {
+        wechatId: "wxid_sq7ewhdd8c2i22",
+        name: "荔枝.",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/1dqP6pk7MBzRmALMA4IOZJy46tIQiaJzSxhw8DkcibxmTQfqXa2OQsYVTHd6WOjCzbQk2xtLpGsmxxPa5N1w3iblp6VDUPicEJmibHicZYQWreg3fbCF23thbib1da7D4WG5Zics/0",
+        tags: ["鸡西", "看", "局一高中"]
+      },
+      {
+        wechatId: "TvTjhy-1029",
+        name: "菊涵羿",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/RR850RB3uC0Dj2nvRKcau329ibcMBTyUfRiaxttwia0a5MWQhGnyraFS5znDd6mTVjycJ0TnicErlL8uEmw7zKOajE3HnTdRSqWMfDjibKDFIcWXZ2tPAuq4iaAcYDXN6TSgpn3ABow1ObiauG5ZWumEnvEUQ/0",
+        tags: ["看", "市一"]
+      },
+      {
+        wechatId: "yimeng30331",
+        name: "蔡栩阳",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/vTdPItpkjIElTIeS0nHibhq6nnRRp3bd5iaE7NNo44ZNGZtQthukevFiceVPakaTWhSglg3O1lpUHLSqoKAm2QR09Qyuz5oFXE8zBuSIxmthM8R2Ef4nW3xMj1Xg7ibk8Xs8/0",
+        tags: ["鸡西", "看", "局一高中"]
+      },
+      {
+        wechatId: "cmf56015",
+        name: "蔡栩阳小号",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/mSRcpE0Vcha1vBNE1gqC7Baw2RkMj6VFGiaYxU1q6FXDYnCtbj4cgicTp98F4ZicaA7rFmNl7H7pdK6rhwG8spQkvIdKpvbrj2aQWbDEIp66oWNdl67ZHySTCtwKQQPYsMQ/0",
+        tags: ["鸡西", "看", "局一高中"]
+      },
+      {
+        wechatId: "wxid_61nm62n1r0w221",
+        name: "裴蔚文",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/p6T86GgTIDvkiaetKFnG6Xs1V4gzKrrefw6gbZ1BfEUD4iawd5iahRDZQ585YBupWDYlQsYTQwBGIa2ibfNZuS30ZPIGkLH9DvXJOiaNRgKDZkS5sAFykz1zYlD8LCHYdNfFIodCqibPCzegjtYBWheTV4Xg/0",
+        tags: ["和平小学", "看"]
+      },
+      {
+        wechatId: "Xoewh-0209",
+        name: "许文昊",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/Q8KbYSv0znuTsgBwHs3ibuNhDsyqw8zv6PgBaFoOvQZGia8VU9XZFJfSKEicpoK8cOfkbfP15licARFoaNxXcqmZy6tA8YKsTkP7qaUTWwFLehHqa4zbGKkBLTofS7qiaSyicpny5obfHSXfvudv4MvCrYoA/0",
+        tags: ["鸡西", "看", "局一高中"]
+      },
+      {
+        wechatId: "x0909083660",
+        name: "谢孔博",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/HvV9RTRUzJcx1a4iaUlhCEgofX5b9W5eibaKmgOhjzFjtl3TcSrJ6diaibFXibEH8XnFmQ248QwtJWos2mpHqZgiacicvqQC5MxlEG8qiahrRBamk2gnWmicfXHoHHWic3ZO0otq7ZSbfhgzQW7pOMVHf0luMgXQ/0",
+        tags: ["和平小学", "鸡西", "看", "局一高中"]
+      },
+      {
+        wechatId: "ZYXiLSX",
+        name: "赵云霄",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/Aj8Co1voxyWNqw5kYVWkXia9hTBOyjdwEnCRVT1VA6Kw4WBxeEO61My929wQYTDKGrGVMaoUmqm8HCn2c0Zico6kXmp5SJicO64dmVz67HLBYuWCthEicdvwtHfhzktEbdicQuVrEQ5wyh08zwkqCPeY4rg/0",
+        tags: ["看", "补课班"]
+      },
+      {
+        wechatId: "wj13555053175",
+        name: "赵子勋（主任）",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/CvqrMNLmQ5FgzqQ8ZKZHlK4kDia1PoSsF0cg36qDG0I8fiajtAtYxfMezJFRWz0zEVGT8lhEuXh228zEABuibmywZ7rPCljFUFXNyh8BfxrWZMmntGwW69R2j6d42H3hj17/0",
+        tags: ["鸡西", "看", "补课班"]
+      },
+      {
+        wechatId: "wxid_jh9xn8i780dr22",
+        name: "赵晨全",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/eZLPnkMun27deGjPxsVDx5EkAWCADYZQicnyTD2zsibntHJ6ysAHicVP8iaictcb2vd4Ld7ibTaFeTzKNjcdS52icrTlb7A0IfiaylP2sQ8oicL5icx69GGaYicErWbTuJ9Xy0d3jVd/0",
+        tags: ["鸡西", "看", "补课班"]
+      },
+      {
+        wechatId: "bing362788",
+        name: "赵欣蕊",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/HJnLpVv5znF9n7PfZwK6trQict7ZBdVZuvf9FUWziaUK1m8keszzvtepicpPPic23KpRjqPC2WLwNAfoBM9tHQJKWMP8BrKN5JqW9MNMicbM8JlgqbWiaPLO93ibc8L1bqmNdo5z14p0H2awicQ1a0TrOw0ExA/0",
+        tags: ["鸡西", "看", "局一高中"]
+      },
+      {
+        wechatId: "Dym_ttkx0323",
+        name: "邓一鸣",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/0fSoeS4JQicb8V44O80n1XAMHSszGP6CKicEV481Hh1DYxFicBIkGcu1gczDSibadLHR7tonEFQxzXc23NlcMDR4e4Kl69F37QEtwNL98XWwfloAoGR699ib9S7RwEGiatfBu8/0",
+        tags: ["市一", "看"]
+      },
+      {
+        wechatId: "wxid_jmryxdj52mn122",
+        name: "郑子娇",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/sDOS53fQGrovNWwM45lO9W6jdsbX47GyibLib7n4eTwJWw7arOrhGFdpjSzlVNSqISslUcDmiaqxNnLRia9W9acon5AQ5Y6gV9ekSRVXMexcL3libuPFcad9ord4oBRct234r/0",
+        tags: ["和平小学", "看", "市一"]
+      },
+      {
+        wechatId: "wxid_dgde6b18nk6m11",
+        name: "郝思瑶",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/QhW2LDesHXtJyKI5Z57UBnMT5Ww6k1qrz5w0AGWIUcocFic3CQCUHS6O0kOd1TBZsria6fx5qOPc98PuXmBx6ml7awSwUiaCQY1gVwwficJ3SGzdDfKTYzaux88Ecia7KL3bE/0",
+        tags: ["看", "市一"]
+      },
+      {
+        wechatId: "G18003670428",
+        name: "郭ZY",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/5ZKrrydbibaE8xenfHhcJTGictq8BDKSxTBib6nPFmzNKv3FRetSfwaZvdhbc3lLns4cPvQTiaJqa5LkJCnPOacXseUCicRQkPT6M1WHV7qQ88AAdHmzdWs6fEicR7Jd1Qiba8n/0",
+        tags: ["看", "市一"]
+      },
+      {
+        wechatId: "yingheqw",
+        name: "郭姝含",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/OtRu9hlFoFDKfL8qaIqiatqnpibp43nqJ4WoSZEMmImQyFgHIMSnIfmvc5rzvgxUDX8b9sosgzlT4a6ZQSP3XuwYuan0LkviaKyLhAReIyU0YcVE8D5m1wu9XI5gLub0Ndo/0",
+        tags: ["鸡西", "看", "局一高中"]
+      },
+      {
+        wechatId: "wxid_hprv4mjjyq5d22",
+        name: "韩天昊",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/CDy2vQWeHO3AUk48Ts437mJhWkl8SIMJ69ibz3z9Ry3uAhByDXmxqtFG7k3n78kHW1fvY8jx7WHnsuHpR9xhavaHUVgWyvsDlT7ibKMiaUdib585XFJeIRT2KerogfDcxcH6/0",
+        tags: ["鸡西", "看", "补课班", "局一高中"]
+      },
+      {
+        wechatId: "I-am-chicken",
+        name: "韩子瑶",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/0hwyeIj1vATOdxxs75QwHudYHjqFUocwvuuZn8qQJzoAhaNGAy38NEiaAwE3zTQkuGngagcYeZZv6OhUCAm8wQiauwiaialiaq9I7A1YusNjUggCRxA1iasLfweMrZ6uqZ68um/0",
+        tags: ["鸡西", "看", "局一高中"]
+      },
+      {
+        wechatId: "GQQLMM0407",
+        name: "顾帅权",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/5pibwNAZYfh7Gm59qvF7nJ02x3KAicyPXcGCH3fj6j7CnAlbojVnzuGslSj9vbkQUTxlyTleK4icSzQSqhWCHBicbEbVqBSqiccQ6LtQnYM8kJyI/0",
+        tags: ["鸡西", "看", "局一高中"]
+      },
+      {
+        wechatId: "YySt09091231",
+        name: "飏氲",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/16LgpOT2eSAtu864fl5TdMMySl1ssR1IPuYrZnBLLRXczocIfqKicYEDeH9FGsgoWp0EGsUAudSWHDqTHPT5jIgiaibKT2FWaNC54Jia6b1A2RpoOT3Rf4oKsWv4YmaOj1yxNYokYWX3K2LzWzfCtmuseg/0",
+        tags: ["鸡西", "看", "局一高中"]
+      },
+      {
+        wechatId: "wxid_rezg7pm4nnu322",
+        name: "马广睿",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/ksCW7YebxbgtsCgKBzI2p7JsSs1yicSbDicFehq294ibFrk8iaWb0GEckdA3XYW7PJVr9baYC1MsSKxCoZe4GD9EibUriayrl7LR4vkj4O6J4QuPrTAD52jibNyeLlbIFJLhkSa/0",
+        tags: ["鸡西", "看", "市一", "局一高中"]
+      },
+      {
+        wechatId: "love_you230302",
+        name: "马琳越",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/RY9ibnlPX0OQnwIEr56fsHrCJuQGsWMsZ9ZicS1wpEdQmW9bcthswVliaIuZhHoJo4Ks2iaH2ER53Be13WOwbzyI7rC1ia7TB2SJIuacCLic38vTriapJhJ6zclOJh9icM8up7Ap/0",
+        tags: ["鸡西", "看", "局一高中"]
+      },
+      {
+        wechatId: "H2221046",
+        name: "高",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/hETxPibHMsicOG1G78xnpntvccxKqqrZuM73Drh6glfxqTDhdKgNibvjByJR9micPZ37fef1Ipx4p3jvibQ1xibu86VavyHIctdwOznkz9vnWXn5McXcUQlTMqYPnMREftTXicr/0",
+        tags: ["鸡西", "看", "市一"]
+      },
+      {
+        wechatId: "wxid_nb1447ogmsne12",
+        name: "高宇博",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/JaNlyeY7lwEicjlXWdnsEW3RVcdkMcFlovOnVswEHNeMbppbMfaTkooYicGia6sM7HiacfD9aKw97YrO24ahQocG1M4PDssibvSyQvpQNoQE8iaic8/0",
+        tags: ["看", "补课班", "局一高中"]
+      },
+      {
+        wechatId: "q2884311",
+        name: "高锦程",
+        avatarUrl: "https://wx.qlogo.cn/mmhead/ver_1/iaia8EIKy5NQfVqC6dW23pW7M5FezV2nRv7xbf2ic2Diaf5obz3LoLByIxMUEqpFLSUXLfyP86h2MXnkKIRgBf9WJjDod42FXicH7WNicQhlvVIUQgcDhclORWQKbBo9DlQhtG/0",
+        tags: ["看", "补课班"]
+      }
+    ];
+
+    // 颜色映射 - 为标签分配不同颜色
+    const tagColors = [
+      'bg-blue-100 text-blue-800',
+      'bg-green-100 text-green-800',
+      'bg-purple-100 text-purple-800',
+      'bg-pink-100 text-pink-800',
+      'bg-red-100 text-red-800',
+      'bg-yellow-100 text-yellow-800',
+      'bg-indigo-100 text-indigo-800',
+      'bg-teal-100 text-teal-800',
+      'bg-orange-100 text-orange-800',
+      'bg-gray-100 text-gray-800'
+    ];
+
+    // DOM元素
+    const avatarGrid = document.getElementById('avatarGrid');
+    const tagFilters = document.getElementById('tagFilters');
+    const searchInput = document.getElementById('searchInput');
+    const imageModal = document.getElementById('imageModal');
+    const modalImage = document.getElementById('modalImage');
+    const modalName = document.getElementById('modalName');
+    const modalWechatId = document.getElementById('modalWechatId');
+    const modalTags = document.getElementById('modalTags');
+    const closeModal = document.getElementById('closeModal');
+    const loading = document.getElementById('loading');
+
+    // 提取所有唯一标签
+    let allTags = new Set();
+    friendsData.forEach(friend => {
+      friend.tags.forEach(tag => allTags.add(tag));
+    });
+    allTags = Array.from(allTags);
+
+    // 预加载图片
+    function preloadImages() {
+      return new Promise((resolve) => {
+        let loadedCount = 0;
+        const totalImages = friendsData.length;
+        
+        if (totalImages === 0) {
+          resolve();
+          return;
+        }
+        
+        friendsData.forEach(friend => {
+          const img = new Image();
+          img.src = friend.avatarUrl;
+          img.onload = () => {
+            loadedCount++;
+            if (loadedCount === totalImages) {
+              resolve();
+            }
+          };
+          img.onerror = () => {
+            console.error(`Failed to load image: ${friend.avatarUrl}`);
+            loadedCount++;
+            if (loadedCount === totalImages) {
+              resolve();
+            }
+          };
+        });
+      });
+    }
+
+    // 初始化页面
+    async function initPage() {
+      // 预加载所有头像图片
+      await preloadImages();
+      
+      // 生成标签筛选器
+      allTags.forEach((tag, index) => {
+        const tagElement = document.createElement('span');
+        tagElement.className = 'tag-filter';
+        tagElement.dataset.tag = tag;
+        tagElement.textContent = tag;
+        tagFilters.appendChild(tagElement);
+      });
+
+      // 随机排序好友数据
+      const shuffledFriends = [...friendsData].sort(() => Math.random() - 0.5);
+      // 渲染头像网格
+      renderAvatars(shuffledFriends);
+
+      // 隐藏加载动画
+      setTimeout(() => {
+        loading.classList.add('opacity-0');
+        setTimeout(() => {
+          loading.classList.add('hidden');
+        }, 300);
+      }, 500);
+
+      // 添加事件监听器
+      addEventListeners();
+    }
+
+    // 渲染头像网格
+    function renderAvatars(friends) {
+      avatarGrid.innerHTML = '';
+      
+      if (friends.length === 0) {
+        const emptyState = document.createElement('div');
+        emptyState.className = 'col-span-full text-center py-12';
+        emptyState.innerHTML = `
+          <i class="fa fa-search text-4xl text-gray-300 mb-4"></i>
+          <p class="text-gray-500 text-lg">没有找到匹配的好友</p>
+        `;
+        avatarGrid.appendChild(emptyState);
+        return;
+      }
+      
+      friends.forEach((friend, index) => {
+        const card = document.createElement('div');
+        card.className = 'avatar-container animate-fade-in';
+        card.style.animationDelay = `${index * 50}ms`;
+        
+        // 创建头像图片
+        const img = document.createElement('img');
+        img.src = friend.avatarUrl;
+        img.alt = friend.name;
+        img.className = 'avatar-image';
+        img.loading = 'eager'; // 改为eager加载，确保图片立即显示
+        
+        // 创建信息层
+        const info = document.createElement('div');
+        info.className = 'avatar-info';
+        
+        // 创建姓名元素
+        const name = document.createElement('h3');
+        name.className = 'text-white font-medium text-sm truncate';
+        name.textContent = friend.name;
+        
+        // 创建标签容器
+        const tagsContainer = document.createElement('div');
+        tagsContainer.className = 'flex flex-wrap mt-1';
+        
+        // 添加标签
+        friend.tags.forEach((tag, tagIndex) => {
+          const tagElement = document.createElement('span');
+          tagElement.className = `tag-pill ${tagColors[tagIndex % tagColors.length]}`;
+          tagElement.textContent = tag;
+          tagsContainer.appendChild(tagElement);
+        });
+        
+        // 组装信息层
+        info.appendChild(name);
+        info.appendChild(tagsContainer);
+        
+        // 组装卡片
+        card.appendChild(img);
+        card.appendChild(info);
+        
+        // 添加点击事件
+        card.addEventListener('click', () => openModal(friend));
+        
+        avatarGrid.appendChild(card);
+      });
+    }
+
+    // 添加事件监听器
+    function addEventListeners() {
+      // 标签筛选
+      tagFilters.addEventListener('click', (e) => {
+        if (e.target.classList.contains('tag-filter')) {
+          // 更新活跃标签
+          document.querySelectorAll('.tag-filter').forEach(tag => {
+            tag.classList.remove('active');
+          });
+          e.target.classList.add('active');
+          
+          // 筛选好友
+          const selectedTag = e.target.dataset.tag;
+          filterFriends();
+        }
+      });
+      
+      // 搜索框
+      searchInput.addEventListener('input', debounce(filterFriends, 300));
+      
+      // 模态框关闭按钮
+      closeModal.addEventListener('click', closeModalHandler);
+      
+      // 点击模态框背景关闭
+      imageModal.addEventListener('click', (e) => {
+        if (e.target === imageModal) {
+          closeModalHandler();
+        }
+      });
+      
+      // ESC键关闭模态框
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && imageModal.classList.contains('active')) {
+          closeModalHandler();
+        }
+      });
+    }
+
+    // 筛选好友
+    function filterFriends() {
+      const searchTerm = searchInput.value.toLowerCase().trim();
+      const activeTag = document.querySelector('.tag-filter.active').dataset.tag;
+      
+      let filtered = friendsData;
+      
+      // 按标签筛选
+      if (activeTag !== 'all') {
+        filtered = filtered.filter(friend => 
+          friend.tags.includes(activeTag)
+        );
+      }
+      
+      // 按搜索词筛选
+      if (searchTerm) {
+        filtered = filtered.filter(friend => 
+          friend.name.toLowerCase().includes(searchTerm) ||
+          friend.wechatId.toLowerCase().includes(searchTerm) ||
+          friend.tags.some(tag => tag.toLowerCase().includes(searchTerm))
+        );
+      }
+      
+      renderAvatars(filtered);
+    }
+
+    // 打开大图预览
+    function openModal(friend) {
+      modalImage.src = friend.avatarUrl;
+      modalName.textContent = friend.name;
+      modalWechatId.textContent = friend.wechatId;
+      
+      // 清空并添加标签
+      modalTags.innerHTML = '';
+      friend.tags.forEach((tag, index) => {
+        const tagElement = document.createElement('span');
+        tagElement.className = `tag-pill ${tagColors[index % tagColors.length]}`;
+        tagElement.textContent = tag;
+        modalTags.appendChild(tagElement);
+      });
+      
+      // 显示模态框
+      imageModal.classList.add('active');
+      document.body.style.overflow = 'hidden';
+    }
+
+    // 关闭模态框
+    function closeModalHandler() {
+      imageModal.classList.remove('active');
+      document.body.style.overflow = '';
+    }
+
+    // 防抖函数
+    function debounce(func, wait) {
+      let timeout;
+      return function() {
+        const context = this;
+        const args = arguments;
+        clearTimeout(timeout);
+        timeout = setTimeout(() => func.apply(context, args), wait);
+      };
+    }
+
+    // 页面加载完成后初始化
+    document.addEventListener('DOMContentLoaded', initPage);
+  </script>
+</body>
+</html>
